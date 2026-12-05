@@ -4,6 +4,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     database_url: str = "sqlite:///./queueless.db"
     default_branch_id: str = "branch-downtown"
+    frontend_base_url: str = "http://localhost:3000"
     admin_email: str = "admin@queueless.local"
     admin_password: str = "ChangeThisLocalPassword!"
     admin_password_salt: str = "replace-this-salt"
