@@ -20,6 +20,7 @@ services:
     environment:
       APP_ENV: development
       CORS_ORIGINS: http://localhost:3000
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
       DATABASE_URL: postgresql+psycopg://queueless:${POSTGRES_PASSWORD:-queueless-local-only}@db:5432/queueless
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@queueless.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeThisLocalPassword!}
