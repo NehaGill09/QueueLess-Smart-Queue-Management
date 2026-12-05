@@ -39,7 +39,7 @@ class Appointment(Base):
     status: Mapped[str] = mapped_column(String(20), default="booked")
     phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args={"check_same_thread": False} if settings.database_url.startswith("sqlite") else {})
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 def initialize_database():
