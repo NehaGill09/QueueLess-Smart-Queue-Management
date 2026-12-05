@@ -131,7 +131,8 @@ def create_appointment(payload: AppointmentCreate):
     with SessionLocal.begin() as db:
         if not db.get(Service, payload.service_id) or not db.get(Branch, payload.branch_id):
             raise HTTPException(422, "Unknown service or branch")
-        if payload.starts_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc) - timedelta(minutes=1):
+        appointment_time = payload.starts_at.replace(tzinfo=timezone.utc) if payload.starts_at.tzinfo is None else payload.starts_at.astimezone(timezone.utc)
+        if appointment_time < datetime.now(timezone.utc) - timedelta(minutes=1):
             raise HTTPException(422, "Appointment must be in the future")
         appointment = Appointment(id=str(uuid4()), customer_name=payload.customer_name, service_id=payload.service_id,
                                   branch_id=payload.branch_id, starts_at=payload.starts_at, phone=payload.phone, status="booked")
