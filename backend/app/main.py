@@ -1,4 +1,4 @@
-import asyncio, io, os
+import asyncio, io
 from datetime import datetime, date, time, timedelta, timezone
 from uuid import uuid4
 import qrcode
@@ -23,6 +23,9 @@ class StaffCreate(BaseModel):
 
 class AppointmentStatus(BaseModel):
     status: str = Field(pattern="^(booked|confirmed|completed|cancelled)$")
+
+class StaffActivation(BaseModel):
+    active: bool
 
 @app.on_event("startup")
 def startup():
@@ -79,14 +82,18 @@ def create_staff(payload: StaffCreate, _: dict = Depends(require_admin)):
         return {"id": user.id, "email": user.email, "full_name": user.full_name, "role": user.role, "active": user.active}
 
 @app.patch("/api/staff/{staff_id}/active")
-def set_staff_active(staff_id: str, payload: dict, admin: dict = Depends(require_admin)):
+def set_staff_active(staff_id: str, payload: StaffActivation, admin: dict = Depends(require_admin)):
     with SessionLocal.begin() as db:
         user = db.get(StaffUser, staff_id)
         if not user:
             raise HTTPException(404, "Staff member not found")
-        if user.id == admin["id"] and payload.get("active") is False:
+        if user.id == admin["id"] and not payload.active:
             raise HTTPException(400, "You cannot deactivate your own account")
-        user.active = bool(payload.get("active"))
+        if user.role == "admin" and user.active and not payload.active:
+            active_admins = db.scalar(select(func.count()).select_from(StaffUser).where(StaffUser.role == "admin", StaffUser.active.is_(True))) or 0
+            if active_admins <= 1:
+                raise HTTPException(409, "At least one active administrator must remain")
+        user.active = payload.active
         return {"id": user.id, "active": user.active}
 
 @app.get("/api/services")
@@ -175,7 +182,7 @@ def branch_qr(branch_id: str):
     with SessionLocal() as db:
         branch = db.get(Branch, branch_id)
         if not branch: raise HTTPException(404, "Branch not found")
-    base = os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").rstrip("/")
+    base = settings.frontend_base_url.rstrip("/")
     url = f"{base}/check-in?branch_id={branch_id}"
     factory = qrcode.image.svg.SvgPathImage
     image = qrcode.make(url, image_factory=factory, box_size=8, border=3)
