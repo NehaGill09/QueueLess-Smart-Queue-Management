@@ -9,6 +9,16 @@ CREATE TABLE services (
   duration_minutes INTEGER NOT NULL CHECK (duration_minutes BETWEEN 1 AND 480),
   price INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE staff_users (
+  id VARCHAR(36) PRIMARY KEY,
+  email VARCHAR(254) NOT NULL UNIQUE,
+  full_name VARCHAR(100) NOT NULL,
+  password_hash VARCHAR(256) NOT NULL,
+  role VARCHAR(20) NOT NULL CHECK (role IN ('admin','staff')),
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX staff_users_email ON staff_users(email);
 CREATE TABLE queue_tickets (
   id VARCHAR(36) PRIMARY KEY,
   number VARCHAR(20) NOT NULL,
