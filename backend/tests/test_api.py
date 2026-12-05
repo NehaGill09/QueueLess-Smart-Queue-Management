@@ -2,31 +2,48 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 client = TestClient(app)
+BRANCH = "branch-downtown"
 
-def test_health():
+def staff_headers():
+    response = client.post("/api/auth/login", json={
+        "email": "admin@queueless.local",
+        "password": "ChangeThisLocalPassword!"
+    })
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+def test_health_and_database():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.json()["persistence"] == "database"
 
 def test_services_available():
     response = client.get("/api/services")
     assert response.status_code == 200
     assert {item["id"] for item in response.json()} == {"general", "dental", "skin"}
 
-def test_ticket_lifecycle():
-    created = client.post("/api/tickets", json={"customer_name": "Taylor Reed", "service_id": "general", "branch_id": "test-branch"})
+def test_staff_authentication_required():
+    created = client.post("/api/tickets", json={"customer_name": "Taylor Reed", "service_id": "general"})
     assert created.status_code == 201
-    ticket = created.json()
-    ticket_id = ticket["id"]
-    assert ticket["status"] == "waiting"
-    assert client.post(f"/api/tickets/{ticket_id}/transition", json={"action": "call"}).json()["status"] == "called"
-    assert client.post(f"/api/tickets/{ticket_id}/transition", json={"action": "start"}).json()["status"] == "serving"
-    assert client.post(f"/api/tickets/{ticket_id}/transition", json={"action": "complete"}).json()["status"] == "completed"
+    response = client.post(f"/api/tickets/{created.json()['id']}/transition", json={"action": "call"})
+    assert response.status_code == 401
+
+def test_ticket_lifecycle():
+    headers = staff_headers()
+    created = client.post("/api/tickets", json={"customer_name": "Taylor Reed", "service_id": "general", "branch_id": BRANCH})
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+    assert created.json()["status"] == "waiting"
+    assert client.post(f"/api/tickets/{ticket_id}/transition", json={"action": "call"}, headers=headers).json()["status"] == "called"
+    assert client.post(f"/api/tickets/{ticket_id}/transition", json={"action": "start"}, headers=headers).json()["status"] == "serving"
+    assert client.post(f"/api/tickets/{ticket_id}/transition", json={"action": "complete"}, headers=headers).json()["status"] == "completed"
 
 def test_invalid_transition_conflicts():
-    created = client.post("/api/tickets", json={"customer_name": "Morgan Lee", "service_id": "general", "branch_id": "test-invalid"})
+    headers = staff_headers()
+    created = client.post("/api/tickets", json={"customer_name": "Morgan Lee", "service_id": "general", "branch_id": BRANCH})
     ticket_id = created.json()["id"]
-    response = client.post(f"/api/tickets/{ticket_id}/transition", json={"action": "complete"})
+    response = client.post(f"/api/tickets/{ticket_id}/transition", json={"action": "complete"}, headers=headers)
     assert response.status_code == 409
 
 def test_unknown_service_rejected():
