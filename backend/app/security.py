@@ -1,4 +1,4 @@
-import hashlib, hmac, jwt
+import hashlib, hmac, secrets, jwt
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -9,11 +9,20 @@ from .database import SessionLocal, StaffUser
 bearer = HTTPBearer(auto_error=False)
 
 def hash_password(password: str) -> str:
-    salt = settings.admin_password_salt.encode() or b"queueless-local-dev"
-    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 240000).hex()
+    salt = secrets.token_bytes(16)
+    pepper = settings.admin_password_salt.encode()
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt + pepper, 240000)
+    return salt.hex() + "$" + digest.hex()
 
 def verify_password(password: str, encoded: str) -> bool:
-    return hmac.compare_digest(hash_password(password), encoded)
+    try:
+        salt_hex, digest_hex = encoded.split("$", 1)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+    except (ValueError, TypeError):
+        return False
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt + settings.admin_password_salt.encode(), 240000)
+    return hmac.compare_digest(actual, expected)
 
 def issue_token(subject: str, role: str = "staff") -> str:
     now = datetime.now(timezone.utc)
