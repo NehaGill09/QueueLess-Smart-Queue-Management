@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown, Clock3, Command, Headphones, LayoutDashboard, Plus, QrCode, Search, Settings, Users, X } from "lucide-react";
 
 type Ticket = { id: string; name: string; service: string; wait: number; status: "Waiting" | "Serving" | "Done" | "Skipped" | "Called" };
+type ApiTicket = { id: string; number?: string; customer_name: string; service?: string; service_id: string; estimated_wait_minutes?: number; status: string };
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const BRANCH = "branch-downtown";
 const SERVICE_IDS: Record<string,string> = { "General consultation":"general", "Dental checkup":"dental", "Skin consultation":"skin" };
-function mapTicket(t: any): Ticket { const statuses: Record<string,Ticket["status"]> = {waiting:"Waiting",called:"Called",serving:"Serving",completed:"Done",skipped:"Skipped",cancelled:"Skipped"}; return {id:t.number || t.id,name:t.customer_name,service:t.service || t.service_id,wait:t.estimated_wait_minutes || 0,status:statuses[t.status] || "Waiting"}; }
+function mapTicket(t: ApiTicket): Ticket { const statuses: Record<string,Ticket["status"]> = {waiting:"Waiting",called:"Called",serving:"Serving",completed:"Done",skipped:"Skipped",cancelled:"Skipped"}; return {id:t.number || t.id,name:t.customer_name,service:t.service || t.service_id,wait:t.estimated_wait_minutes || 0,status:statuses[t.status] || "Waiting"}; }
 const initial: Ticket[] = [
   { id: "A-024", name: "Olivia Rhye", service: "General consultation", wait: 8, status: "Serving" },
   { id: "A-025", name: "Phoenix Baker", service: "Dental checkup", wait: 16, status: "Waiting" },
@@ -41,7 +42,7 @@ export default function Home() {
   }
   async function nextCustomer() {
     if (!token) { setShowLogin(true); setNotice("Staff sign-in is required to manage the live queue"); return; }
-    try { const data = await fetch(API + "/api/queues/" + BRANCH).then(r=>r.json()); const current = data.tickets.find((t:any)=>t.status==="serving"); if(current) await fetch(API + "/api/tickets/" + current.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"complete"})}); const fresh = await fetch(API + "/api/queues/" + BRANCH).then(r=>r.json()); const next = fresh.tickets.find((t:any)=>t.status==="waiting"); if(next){ await fetch(API + "/api/tickets/" + next.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"call"})}); await fetch(API + "/api/tickets/" + next.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"start"})}); } setNotice("Live queue advanced"); return; } catch { setNotice("Queue update failed — check your staff session"); return; }
+    try { const data = await fetch(API + "/api/queues/" + BRANCH).then(r=>r.json()); const current = data.tickets.find((t:ApiTicket)=>t.status==="serving"); if(current) await fetch(API + "/api/tickets/" + current.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"complete"})}); const fresh = await fetch(API + "/api/queues/" + BRANCH).then(r=>r.json()); const next = fresh.tickets.find((t:any)=>t.status==="waiting"); if(next){ await fetch(API + "/api/tickets/" + next.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"call"})}); await fetch(API + "/api/tickets/" + next.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"start"})}); } setNotice("Live queue advanced"); return; } catch { setNotice("Queue update failed — check your staff session"); return; }
     setTickets(v => {
       const updated = v.map(t => t.status === "Serving" ? { ...t, status: "Done" as const } : t);
       const next = updated.findIndex(t => t.status === "Waiting");
@@ -64,7 +65,7 @@ export default function Home() {
     <section className="main-area">
       <header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{tab}</b></div><div className="top-actions"><span className="live-indicator"><i/> Live updates</span><button className="icon-btn" aria-label="Notifications" onClick={() => setNotice("You're all caught up")}><Bell size={18}/></button>{token ? <button className="soft-btn" onClick={() => { sessionStorage.removeItem("queueless_token"); setToken(""); setNotice("Signed out"); }}>Sign out</button> : <button className="soft-btn" onClick={() => setShowLogin(true)}>Staff sign in</button>}<div className="avatar small">JD</div></div></header>
       <div className="content">
-        <div className="welcome-row"><div><div className="eyebrow">SATURDAY, DECEMBER 5, 2026</div><h1>{tab === "Overview" ? "Good morning, Jordan" : tab}</h1><p>Here's what's happening at your clinic today.</p></div><button className="primary-btn" onClick={() => setShowBooking(true)}><Plus size={17}/> Add to queue</button></div>
+        <div className="welcome-row"><div><div className="eyebrow">SATURDAY, DECEMBER 5, 2026</div><h1>{tab === "Overview" ? "Good morning, Jordan" : tab}</h1><p>Here&apos;s what&apos;s happening at your clinic today.</p></div><button className="primary-btn" onClick={() => setShowBooking(true)}><Plus size={17}/> Add to queue</button></div>
         <div className="notice"><span><i/> {notice}</span><button onClick={() => setNotice("Live queue is running smoothly")}><X size={14}/></button></div>
         <div className="metrics">
           <Metric title="People in queue" value={String(waiting.length + (serving ? 1 : 0))} note="Across all services" icon={<Users/>} trend="+12%" />
@@ -72,7 +73,7 @@ export default function Home() {
           <Metric title="Served today" value={String(done + 18)} note="Customers completed" icon={<Check/>} trend="+18%" />
           <Metric title="Appointments" value="32" note="8 remaining today" icon={<CalendarDays/>} trend="+4%" />
         </div>
-        <div className="section-heading"><div><h2>Queue overview</h2><p>Manage today's customer flow</p></div><button className="text-btn" onClick={() => setTab("Live queue")}>View full queue <ArrowUpRight size={15}/></button></div>
+        <div className="section-heading"><div><h2>Queue overview</h2><p>Manage today&apos;s customer flow</p></div><button className="text-btn" onClick={() => setTab("Live queue")}>View full queue <ArrowUpRight size={15}/></button></div>
         <div className="dashboard-grid">
           <div className="panel queue-panel"><div className="panel-head"><div><h3>Current queue</h3><p>Updated just now <span className="dot"/></p></div><button className="soft-btn" onClick={() => setShowBooking(true)}><Plus size={15}/> Add customer</button></div>
             <div className="queue-summary"><div><span className="queue-big">{String(waiting.length + (serving ? 1 : 0)).padStart(2,"0")}</span><span className="queue-caption">customers in line</span></div><div className="queue-divider"/><div><span className="queue-big">{waiting.length ? waiting[0].wait : 0}<small> min</small></span><span className="queue-caption">next estimated wait</span></div><div className="queue-divider"/><div><span className="queue-big">08<small> min</small></span><span className="queue-caption">avg. service time</span></div></div>
@@ -82,7 +83,7 @@ export default function Home() {
           </div>
           <div className="right-column">
             <div className="panel serving-panel"><div className="panel-head"><div><h3>Now serving</h3><p>Consultation room 02</p></div><span className="serving-pulse"><i/> LIVE</span></div><div className="serving-ticket"><span className="ticket-id">{serving?.id ?? "—"}</span><h2>{serving?.name ?? "No active ticket"}</h2><p>{serving?.service ?? "Call the next customer to begin"}</p></div><button className="next-btn" onClick={nextCustomer}>Complete & call next <ArrowUpRight size={16}/></button></div>
-            <div className="panel service-panel"><div className="panel-head"><div><h3>Popular services</h3><p>Today's demand</p></div><button className="more-btn">···</button></div><Service name="General consultation" count={18} percent={78} color="purple"/><Service name="Dental checkup" count={12} percent={56} color="blue"/><Service name="Skin consultation" count={8} percent={34} color="orange"/><button className="service-link" onClick={()=>setTab("Services")}>Manage services <ArrowUpRight size={14}/></button></div>
+            <div className="panel service-panel"><div className="panel-head"><div><h3>Popular services</h3><p>Today&apos;s demand</p></div><button className="more-btn">···</button></div><Service name="General consultation" count={18} percent={78} color="purple"/><Service name="Dental checkup" count={12} percent={56} color="blue"/><Service name="Skin consultation" count={8} percent={34} color="orange"/><button className="service-link" onClick={()=>setTab("Services")}>Manage services <ArrowUpRight size={14}/></button></div>
             <div className="tip-card"><div className="tip-top"><span>QUEUELESS TIP</span><QrCode size={19}/></div><h3>Make check-ins effortless</h3><p>Let customers scan your branch QR code to join the queue instantly.</p><button onClick={()=>setNotice("Branch QR code preview is coming soon")}>Explore QR check-in <ArrowUpRight size={14}/></button></div>
           </div>
         </div>
