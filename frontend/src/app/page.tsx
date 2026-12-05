@@ -1,9 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown, Clock3, Command, Headphones, LayoutDashboard, Plus, QrCode, Search, Settings, Users, X } from "lucide-react";
 
-type Ticket = { id: string; name: string; service: string; wait: number; status: "Waiting" | "Serving" | "Done" | "Skipped" };
+type Ticket = { id: string; name: string; service: string; wait: number; status: "Waiting" | "Serving" | "Done" | "Skipped" | "Called" };
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const BRANCH = "branch-downtown";
+const SERVICE_IDS: Record<string,string> = { "General consultation":"general", "Dental checkup":"dental", "Skin consultation":"skin" };
+function mapTicket(t: any): Ticket { const statuses: Record<string,Ticket["status"]> = {waiting:"Waiting",called:"Called",serving:"Serving",completed:"Done",skipped:"Skipped",cancelled:"Skipped"}; return {id:t.number || t.id,name:t.customer_name,service:t.service || t.service_id,wait:t.estimated_wait_minutes || 0,status:statuses[t.status] || "Waiting"}; }
 const initial: Ticket[] = [
   { id: "A-024", name: "Olivia Rhye", service: "General consultation", wait: 8, status: "Serving" },
   { id: "A-025", name: "Phoenix Baker", service: "Dental checkup", wait: 16, status: "Waiting" },
@@ -19,17 +23,25 @@ export default function Home() {
   const [showBooking, setShowBooking] = useState(false);
   const [customer, setCustomer] = useState("");
   const [service, setService] = useState("General consultation");
-  const [notice, setNotice] = useState("Live queue is running smoothly");
+  const [notice, setNotice] = useState("Connecting to QueueLess API…");
+  const [token, setToken] = useState("");
+  const [showLogin, setShowLogin] = useState(false);
+  const [email, setEmail] = useState("admin@queueless.local");
+  const [password, setPassword] = useState("");
+  useEffect(() => { setToken(sessionStorage.getItem("queueless_token") || ""); fetch(API + "/api/queues/" + BRANCH).then(r => r.ok ? r.json() : Promise.reject()).then(data => { setTickets(data.tickets.map(mapTicket)); setNotice("Connected to persistent live queue"); }).catch(() => setNotice("Demo mode — start the API to sync live queue data")); const ws = new WebSocket(API.replace(/^http/, "ws") + "/ws/queues/" + BRANCH); ws.onmessage = event => { const data = JSON.parse(event.data); setTickets(data.tickets.map(mapTicket)); setNotice("Live queue synchronized"); }; return () => ws.close(); }, []);
   const waiting = tickets.filter(t => t.status === "Waiting");
   const serving = tickets.find(t => t.status === "Serving");
   const filtered = useMemo(() => tickets.filter(t => (t.name + t.id + t.service).toLowerCase().includes(query.toLowerCase())), [tickets, query]);
-  function addTicket() {
+  async function addTicket() {
     if (!customer.trim()) return;
+    try { const response = await fetch(API + "/api/tickets", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({customer_name:customer.trim(),service_id:SERVICE_IDS[service],branch_id:BRANCH})}); if (!response.ok) throw new Error("API error"); const created = await response.json(); setTickets(v => [...v,mapTicket(created)]); setCustomer(""); setShowBooking(false); setNotice("Ticket saved to the live queue"); return; } catch { /* local demo fallback */ }
     const number = 24 + tickets.length + 1;
     setTickets(v => [...v, { id: `A-${String(number).padStart(3, "0")}`, name: customer.trim(), service, wait: waiting.length * 8 + 8, status: "Waiting" }]);
     setCustomer(""); setShowBooking(false); setNotice("New customer added to the queue");
   }
-  function nextCustomer() {
+  async function nextCustomer() {
+    if (!token) { setShowLogin(true); setNotice("Staff sign-in is required to manage the live queue"); return; }
+    try { const data = await fetch(API + "/api/queues/" + BRANCH).then(r=>r.json()); const current = data.tickets.find((t:any)=>t.status==="serving"); if(current) await fetch(API + "/api/tickets/" + current.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"complete"})}); const fresh = await fetch(API + "/api/queues/" + BRANCH).then(r=>r.json()); const next = fresh.tickets.find((t:any)=>t.status==="waiting"); if(next){ await fetch(API + "/api/tickets/" + next.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"call"})}); await fetch(API + "/api/tickets/" + next.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"start"})}); } setNotice("Live queue advanced"); return; } catch { setNotice("Queue update failed — check your staff session"); return; }
     setTickets(v => {
       const updated = v.map(t => t.status === "Serving" ? { ...t, status: "Done" as const } : t);
       const next = updated.findIndex(t => t.status === "Waiting");
@@ -38,7 +50,8 @@ export default function Home() {
     });
     setNotice("Queue advanced — next customer called");
   }
-  function skip(id: string) { setTickets(v => v.map(t => t.id === id ? { ...t, status: "Skipped" } : t)); }
+  async function skip(id: string) { if (!token) { setShowLogin(true); return; } try { const data = await fetch(API + "/api/queues/" + BRANCH).then(r=>r.json()); const target = data.tickets.find((t:any)=>t.number===id); if(target) await fetch(API + "/api/tickets/" + target.id + "/transition",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action:"skip"})}); setNotice("Ticket skipped"); } catch { setNotice("Could not update ticket"); } }
+  async function signIn() { const r = await fetch(API + "/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password})}); if(!r.ok){setNotice("Sign-in failed — check credentials");return;} const data=await r.json(); sessionStorage.setItem("queueless_token",data.access_token);setToken(data.access_token);setPassword("");setShowLogin(false);setNotice("Staff administrator signed in"); }
   const done = tickets.filter(t => t.status === "Done").length;
   return <main className="app-shell">
     <aside className="sidebar">
@@ -76,6 +89,7 @@ export default function Home() {
         <footer>© 2026 QueueLess <span>•</span> Built for better customer experiences <span className="footer-right">Privacy · Help center · Status</span></footer>
       </div>
     </section>
+    {showLogin && <div className="modal-backdrop" onClick={()=>setShowLogin(false)}><div className="modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">STAFF ACCESS</span><h2>Sign in</h2></div><button className="icon-btn" onClick={()=>setShowLogin(false)}><X/></button></div><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="primary-btn modal-submit" onClick={signIn} disabled={!email || !password}>Sign in securely <ArrowUpRight size={16}/></button><p className="modal-hint">Use the administrator credentials configured in backend environment variables.</p></div></div>}
     {showBooking && <div className="modal-backdrop" onClick={()=>setShowBooking(false)}><div className="modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">NEW WALK-IN</span><h2>Add to queue</h2></div><button className="icon-btn" onClick={()=>setShowBooking(false)}><X/></button></div><label>Customer name<input autoFocus placeholder="e.g. Alex Morgan" value={customer} onChange={e=>setCustomer(e.target.value)}/></label><label>Service<select value={service} onChange={e=>setService(e.target.value)}><option>General consultation</option><option>Dental checkup</option><option>Skin consultation</option></select></label><button className="primary-btn modal-submit" onClick={addTicket} disabled={!customer.trim()}>Create queue ticket <ArrowUpRight size={16}/></button></div></div>}
   </main>;
 }
